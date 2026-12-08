@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pelukis Color Palette Scanner (2 - 50 Warna)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, Arial, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      margin: 0;
+      padding: 20px;
+    }
+    .app {
+      max-width: 960px;
+      margin: auto;
+    }
+    h1 { margin: 0 0 6px; font-size: 24px; }
+    .sub { margin: 0 0 20px; color: #94a3b8; font-size: 14px; }
+    .grid-top {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .box {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .box-title {
+      font-size: 13px;
+      color: #94a3b8;
+      margin-bottom: 10px;
+      font-weight: 600;
+    }
+    video, canvas.photo-view {
+      width: 100%;
+      height: 260px;
+      object-fit: cover;
+      background: #020617;
+      border-radius: 10px;
+      display: block;
+    }
+    .controls {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+    .row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .row:last-child { margin-bottom: 0; }
+    button {
+      padding: 9px 14px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #334155; }
+    .btn-cam { background: #0284c7; border-color: #0284c7; }
+    .btn-snap { background: #16a34a; border-color: #16a34a; }
+    input[type="range"] {
+      flex: 1;
+      min-width: 160px;
+      accent-color: #38bdf8;
+      cursor: pointer;
+    }
+    input[type="number"] {
+      width: 78px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #fff;
+      font-size: 14px;
+    }
+    .palette-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(115px, 1fr));
+      gap: 10px;
+    }
+    .swatch {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+    .swatch:hover { transform: translateY(-2px); }
+    .color-chip {
+      height: 68px;
+      width: 100%;
+    }
+    .color-meta {
+      padding: 8px;
+      font-size: 12px;
+    }
+    .hex { font-weight: 700; display: block; color: #f8fafc; }
+    .rgb { color: #94a3b8; font-size: 11px; }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      background: #0284c7;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>Camera Color Palette Generator</h1>
+    <p class="sub">Ambil gambar dari kamera, scan warna dominan (2 hingga 50 warna) sebagai rujukan pelukis. Klik mana-mana warna untuk salin kod HEX.</p>
+
+    <div class="grid-top">
+      <div class="box">
+        <div class="box-title">Kamera Langsung</div>
+        <video id="video" autoplay playsinline muted></video>
+      </div>
+      <div class="box">
+        <div class="box-title">Gambar Diambil / Diimbas</div>
+        <canvas id="photoCanvas" class="photo-view"></canvas>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="row">
+        <button class="btn-cam" onclick="startCamera()">Buka Kamera</button>
+        <button class="btn-snap" onclick="capturePhoto()">Ambil & Scan Gambar</button>
+        <button onclick="stopCamera()">Tutup Kamera</button>
+        <input type="file" id="fileInput" accept="image/*" style="font-size:12px; color:#cbd5e1;" />
+      </div>
+
+      <div class="row">
+        <label for="paletteRange"><strong>Jumlah Warna Palette (2 - 50):</strong></label>
+        <input type="range" id="paletteRange" min="2" max="50" value="8" />
+        <input type="number" id="paletteCount" min="2" max="50" value="8" />
+        <button onclick="generatePaletteFromBuffer()">Jana Semula Palette</button>
+        <button onclick="exportPaletteCss()">Salin Senarai HEX</button>
+      </div>
+    </div>
+
+    <div class="palette-grid" id="paletteGrid"></div>
+  </div>
+
+  <div class="toast" id="toast">Kod warna disalin!</div>
+
+  <script>
+    let stream = null;
+    let sampledPixels = null;
+    let currentColors = [];
+
+    const video = document.getElementById("video");
+    const photoCanvas = document.getElementById("photoCanvas");
+    const pCtx = photoCanvas.getContext("2d", { willReadFrequently: true });
+    const paletteRange = document.getElementById("paletteRange");
+    const paletteCount = document.getElementById("paletteCount");
+    const paletteGrid = document.getElementById("paletteGrid");
+    const fileInput = document.getElementById("fileInput");
+    const toast = document.getElementById("toast");
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add("show");
+      setTimeout(() => toast.classList.remove("show"), 1600);
+    }
+
+    function syncCount(val) {
+      const clamped = Math.max(2, Math.min(50, parseInt(val, 10) || 8));
+      paletteRange.value = clamped;
+      paletteCount.value = clamped;
+      if (sampledPixels) {
+        generatePaletteFromBuffer();
+      }
+    }
+
+    paletteRange.addEventListener("input", (e) => syncCount(e.target.value));
+    paletteCount.addEventListener("change", (e) => syncCount(e.target.value));
+
+    async function startCamera() {
+      try {
+        const facing = /Android|iPhone|iPad/i.test(navigator.userAgent) ? "environment" : "user";
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: facing },
+          audio: false
+        });
+        video.srcObject = stream;
+        showToast("Kamera sedia");
+      } catch (err) {
+        alert("Gagal membuka kamera: " + err.message);
+      }
+    }
+
+    function stopCamera() {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      video.srcObject = null;
+    }
+
+    function drawImageToCanvas(source, width, height) {
+      photoCanvas.width = 640;
+      photoCanvas.height = 360;
+      pCtx.fillStyle = "#020617";
+      pCtx.fillRect(0, 0, photoCanvas.width, photoCanvas.height);
+
+      const scale = Math.min(photoCanvas.width / width, photoCanvas.height / height);
+      const dw = width * scale;
+      const dh = height * scale;
+      const dx = (photoCanvas.width - dw) / 2;
+      const dy = (photoCanvas.height - dh) / 2;
+      pCtx.drawImage(source, dx, dy, dw, dh);
+
+      // Sampel piksel pada kanvas kecil untuk prestasi pantas
+      const tmp = document.createElement("canvas");
+      tmp.width = 120;
+      tmp.height = 120;
+      const tCtx = tmp.getContext("2d");
+      tCtx.drawImage(source, 0, 0, 120, 120);
+      sampledPixels = tCtx.getImageData(0, 0, 120, 120).data;
+
+      generatePaletteFromBuffer();
+    }
+
+    function capturePhoto() {
+      if (!video.srcObject || !video.videoWidth) {
+        return alert("Sila aktifkan kamera terlebih dahulu atau pilih fail gambar.");
+      }
+      drawImageToCanvas(video, video.videoWidth, video.videoHeight);
+    }
+
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => drawImageToCanvas(img, img.width, img.height);
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    function toHex(r, g, b) {
+      return "#" + [r, g, b].map(x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, "0")).join("").toUpperCase();
+    }
+
+    function colorDistSq(a, b) {
+      const dr = a[0] - b[0];
+      const dg = a[1] - b[1];
+      const db = a[2] - b[2];
+      return dr * dr + dg * dg + db * db;
+    }
+
+    // Farthest-point seeding + k-means ringan untuk menghasilkan 2..50 warna berbeza
+    function generatePaletteFromBuffer() {
+      if (!sampledPixels) return;
+      const k = Math.max(2, Math.min(50, parseInt(paletteCount.value, 10) || 8));
+
+      const pts = [];
+      for (let i = 0; i < sampledPixels.length; i += 4) {
+        if (sampledPixels[i + 3] < 128) continue;
+        pts.push([sampledPixels[i], sampledPixels[i + 1], sampledPixels[i + 2]]);
+      }
+      if (pts.length === 0) return;
+
+      const centroids = [pts[0].slice()];
+      while (centroids.length < k && centroids.length < pts.length) {
+        let bestPt = pts[0];
+        let bestDist = -1;
+        for (let i = 0; i < pts.length; i += 2) {
+          let minD = Infinity;
+          for (let c = 0; c < centroids.length; c++) {
+            const d = colorDistSq(pts[i], centroids[c]);
+            if (d < minD) minD = d;
+          }
+          if (minD > bestDist) {
+            bestDist = minD;
+            bestPt = pts[i];
+          }
+        }
+        centroids.push(bestPt.slice());
+      }
+
+      // 5 iterasi kemas kini pusat warna
+      for (let iter = 0; iter < 5; iter++) {
+        const sums = centroids.map(() => [0, 0, 0, 0]);
+        for (let i = 0; i < pts.length; i++) {
+          let bestIdx = 0;
+          let bestD = Infinity;
+          for (let c = 0; c < centroids.length; c++) {
+            const d = colorDistSq(pts[i], centroids[c]);
+            if (d < bestD) {
+              bestD = d;
+              bestIdx = c;
+            }
+          }
+          sums[bestIdx][0] += pts[i][0];
+          sums[bestIdx][1] += pts[i][1];
+          sums[bestIdx][2] += pts[i][2];
+          sums[bestIdx][3] += 1;
+        }
+        for (let c = 0; c < centroids.length; c++) {
+          if (sums[c][3] > 0) {
+            centroids[c] = [
+              sums[c][0] / sums[c][3],
+              sums[c][1] / sums[c][3],
+              sums[c][2] / sums[c][3]
+            ];
+          }
+        }
+      }
+
+      currentColors = centroids.map(c => {
+        const r = Math.round(c[0]);
+        const g = Math.round(c[1]);
+        const b = Math.round(c[2]);
+        return { r, g, b, hex: toHex(r, g, b) };
+      });
+
+      renderPalette();
+    }
+
+    function renderPalette() {
+      paletteGrid.innerHTML = currentColors.map((col, idx) => `
+        <div class="swatch" onclick="copyHex('${col.hex}')">
+          <div class="color-chip" style="background:${col.hex};"></div>
+          <div class="color-meta">
+            <span class="hex">#${idx + 1} · ${col.hex}</span>
+            <span class="rgb">RGB(${col.r}, ${col.g}, ${col.b})</span>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function copyHex(hex) {
+      navigator.clipboard?.writeText(hex);
+      showToast(`Disalin: ${hex}`);
+    }
+
+    function exportPaletteCss() {
+      if (!currentColors.length) return;
+      const text = currentColors.map((c, i) => `${i + 1}. ${c.hex} - rgb(${c.r}, ${c.g}, ${c.b})`).join("\n");
+      navigator.clipboard?.writeText(text);
+      showToast(`${currentColors.length} warna disalin ke clipboard`);
+    }
+  </script>
+</body>
+</html>
