@@ -233,7 +233,6 @@
       const dy = (photoCanvas.height - dh) / 2;
       pCtx.drawImage(source, dx, dy, dw, dh);
 
-      // Sampel piksel pada kanvas kecil untuk prestasi pantas
       const tmp = document.createElement("canvas");
       tmp.width = 120;
       tmp.height = 120;
@@ -274,7 +273,6 @@
       return dr * dr + dg * dg + db * db;
     }
 
-    // Farthest-point seeding + k-means ringan untuk menghasilkan 2..50 warna berbeza
     function generatePaletteFromBuffer() {
       if (!sampledPixels) return;
       const k = Math.max(2, Math.min(50, parseInt(paletteCount.value, 10) || 8));
@@ -304,7 +302,6 @@
         centroids.push(bestPt.slice());
       }
 
-      // 5 iterasi kemas kini pusat warna
       for (let iter = 0; iter < 5; iter++) {
         const sums = centroids.map(() => [0, 0, 0, 0]);
         for (let i = 0; i < pts.length; i++) {
